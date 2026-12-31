@@ -97,10 +97,19 @@ mod random {
 
     impl RandomIntervalTicker {
         pub fn new(min: Duration, max: Duration) -> Self {
+            Self::with_rng(min, max, SmallRng::from_rng(&mut rand::rng()))
+        }
+
+        /// Use a repeatable sequence for the initial period and each re-roll.
+        /// The sequence may differ between platforms or versions of `rand`.
+        pub fn with_seed(min: Duration, max: Duration, seed: u64) -> Self {
+            Self::with_rng(min, max, SmallRng::seed_from_u64(seed))
+        }
+
+        fn with_rng(min: Duration, max: Duration, mut rng: SmallRng) -> Self {
             let distribution =
                 Uniform::new_inclusive(min.as_millis() as u64, max.as_millis() as u64)
                     .expect("invalid period bounds: min must be <= max");
-            let mut rng = SmallRng::from_rng(&mut rand::rng());
             let period = Self::sample_period(&distribution, &mut rng);
             Self {
                 inner: IntervalTicker::new(period),
@@ -131,6 +140,24 @@ mod random {
             let period = Self::sample_period(&self.distribution, &mut self.rng);
             self.inner.restart_with_period(period);
         }
+    }
+
+    #[test]
+    fn seeded_periods_are_repeatable() {
+        let min = Duration::from_millis(10);
+        let max = Duration::from_millis(100);
+        let mut a = RandomIntervalTicker::with_seed(min, max, 42);
+        let mut b = RandomIntervalTicker::with_seed(min, max, 42);
+        let first = a.inner.period;
+        let mut varied = false;
+        for _ in 0..8 {
+            assert_eq!(a.inner.period, b.inner.period);
+            assert!((min..=max).contains(&a.inner.period));
+            varied |= a.inner.period != first;
+            a.randomize();
+            b.randomize();
+        }
+        assert!(varied);
     }
 }
 

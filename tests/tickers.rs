@@ -79,6 +79,28 @@ mod tokio_random_ticker {
     use coolticker::{AsyncTicker, Randomizable};
     use tokio::time::{Duration, Instant};
 
+    #[tokio::test(start_paused = true)]
+    async fn seeded_intervals_follow_the_sampled_schedule() {
+        use rand::SeedableRng;
+        use rand::distr::{Distribution, Uniform};
+        use rand::rngs::SmallRng;
+
+        let mut rng = SmallRng::seed_from_u64(42);
+        let distribution = Uniform::new_inclusive(10_u64, 100).unwrap();
+        let min = Duration::from_millis(10);
+        let max = Duration::from_millis(100);
+        let mut ticker = RandomIntervalTicker::with_seed(min, max, 42);
+
+        ticker.tick().await; // immediate
+        for _ in 0..8 {
+            let start = Instant::now();
+            ticker.tick().await;
+            let expected = Duration::from_millis(distribution.sample(&mut rng));
+            assert_eq!(start.elapsed(), expected);
+            ticker.randomize();
+        }
+    }
+
     // we don't test tokio's `Interval` itself, only our random wrapper
 
     // A fixed period (min == max) keeps the timing assertions deterministic.
